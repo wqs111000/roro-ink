@@ -1,0 +1,27 @@
+__pycache__/
+*.pyc
+.env
+.venv/
+backups/
+private/
+*.log
+.trial/
+.workbuddy/
+outputs/
+dist/
+content/
+.env.*
+*.pem
+*.key
+*.p12
+*.ppk
+*.sqlite*
+*.sdr/
+location.txt
+weather.json
+# Local deployment history and retired device-specific framebuffer demo
+/docs/device-test.md
+/docs/standalone.md
+/docs/workbench-history.md
+/scripts/show-desktop.ps1
+/device/desktop.lua
