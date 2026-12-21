@@ -45,7 +45,8 @@ local function safe_title(s)
     return (s:gsub("<","&lt;"):gsub(">","&gt;"))
 end
 
-function M.sync(dir, fetch)
+function M.sync(dir, fetch, booksFetch)
+    local withBooks=not fetch or booksFetch~=nil
     fetch = fetch or M.fetch
     local index = valid(fetch("index.html"))
     local n = assert(index:match('class="tag">第 (%d%d%d%d?) 期</span>'))
@@ -65,6 +66,7 @@ function M.sync(dir, fetch)
     for i, e in ipairs(entries) do
         local html = valid(fetch(e.path))
         assert(html:find('href="'..n..'.html">第 '..n..' 期目录</a>　'..i..' / '..#entries..'</p>',1,true))
+        e.id=html:match('href="%.%./observations/([a-z0-9%-]+)/"')
         local title, article = html:match('<h1>(.-)</h1>(.-)<h2>延伸阅读</h2>')
         assert(title and safe_title(title)==e.title and article:find("<h2>技术要点</h2>",1,true))
         out[#out+1] = '<h1 id="a'..i..'">'..e.title..'</h1>'
@@ -83,6 +85,12 @@ function M.sync(dir, fetch)
     local path = dir .. "/Insights-"..n..".html"
     if read(path) ~= doc then replace(path,doc) end
     if previous ~= n then replace(dir.."/latest",n) end
+    if withBooks then
+        local ok,count,failed=pcall(function()
+            return require("roroink_books").refresh(dir,n,entries,booksFetch)
+        end)
+        return n,ok and count or 0,ok and failed or 1
+    end
     return n
 end
 return M

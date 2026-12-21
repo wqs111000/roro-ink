@@ -4,6 +4,7 @@ package.path="plugins/roroink.koplugin/?.lua;"..package.path
 local ffi=require("ffi")
 local library=require("roroink_library")
 local weather=require("roroink_weather")
+local books=require("roroink_books")
 local draw=require("roroink_draw")
 local dir="/mnt/us/RoroInk"
 local function read(path,n)
@@ -19,7 +20,7 @@ local function measure()
     local issues=library.issues(dir)
     local issue=assert(issues[1],"no cached issue")
     local city=weather.defaultCity(dir)
-    local state={mode="home",issues=issues,issue=issue,articles=library.articles(issue.path),
+    local state={mode="home",issues=issues,issue=issue,articles=library.articles(issue.path),reports=books.reports(dir),
         clockMode="桌钟",owner={},weather=(city~="" and city.."  ·  " or "")..weather.label(dir,city)}
     local t=os.date("%Y%m%d%H%M")
     draw(state)
@@ -35,7 +36,7 @@ local function measure()
         end
         return true
     end
-    local footer,clock,forecast,headlines=same(1340,1419),same(155,349),same(356,404),same(505,1319)
+    local footer,clock,forecast,headlines=same(1340,1419),same(145,305,40,450),same(235,288,545,470),same(420,1319)
     local badge=same(42,91,410,140)
     state.canvas:free()
     print(t,"clockMode",badge,"footer",footer,"clock",clock,"weather",forecast,"headlines",headlines)

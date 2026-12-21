@@ -34,6 +34,7 @@ def run(case):
     package.loaded.setupkoenv=true
     package.loaded.roroink_library={issues=function() return {{path="file"}} end,articles=function() return {} end}
     package.loaded.roroink_weather={defaultCity=function() return "" end,label=function() return "" end}
+    package.loaded.roroink_books={reports=function() return {} end}
     package.loaded.roroink_draw=function(state)
         local data=ffi.new("uint8_t[?]",1072*1448)
         ffi.copy(data,later and secondImage or firstImage,1072*1448)

@@ -212,4 +212,49 @@ rtc=lua.execute((frontend/"device/kindle/mockrtc.lua").read_text(encoding="utf8"
 rtc.validateWakeupAlarmByProximity=lua.eval("function() return true end")
 instance=mgr.new(mgr,lua.table(rtc=rtc))
 lua.globals().check_rtc(lua.execute((plugin/"main.lua").read_text(encoding="utf8")),instance)
+
+lua.execute("""
+local pending, level, writes = {}, nil, 0
+local power = {
+    turnOffFrontlight=function() level=0 writes=writes+1 end,
+    setIntensity=function(_,value) level=value writes=writes+1 end,
+}
+package.loaded.device = {
+    hasFrontlight=function() return true end,
+    getPowerDevice=function() return power end,
+}
+package.loaded["ui/uimanager"] = {
+    scheduleIn=function(_,delay,fn) pending[fn]=delay end,
+    unschedule=function(_,fn) pending[fn]=nil end,
+}
+function check_frontlight(plugin)
+    local real_time = os.time
+    local day = {year=2026, month=12, day=21, hour=6, min=59, sec=59}
+    local now=real_time(day)
+    os.time=function(t) return t and real_time(t) or now end
+    plugin.frontlightTimer=function() plugin:applyFrontlightSchedule() end
+    local timer=plugin.frontlightTimer
+    timer()
+    assert(level==3 and pending[timer]==1)
+    now=now+1
+    timer()
+    assert(level==0 and pending[timer]==11*3600)
+    now=now+11*3600
+    timer()
+    assert(level==3 and pending[timer]==13*3600)
+    plugin.suspended=true
+    timer()
+    assert(not pending[timer] and writes==3)
+    now=now+14*3600
+    plugin.suspended=false
+    timer()
+    assert(level==0 and pending[timer]==10*3600)
+    G_reader_settings:saveSetting("roroink_frontlight_schedule_disabled",true)
+    timer()
+    assert(not pending[timer] and writes==4)
+    os.time=real_time
+end
+""")
+lua.globals().check_frontlight(lua.execute((plugin/"main.lua").read_text(encoding="utf8")))
+print("Frontlight schedule passed at 07:00, 18:00, after suspend and when disabled")
 print("KOReader queue + simulated wake, radio ownership, timeout, low power and cancellation passed")

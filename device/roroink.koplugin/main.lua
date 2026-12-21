@@ -44,7 +44,7 @@ function Plugin:status()
         return stamp and os.date("%m-%d %H:%M",stamp) or "暂无"
     end
     UI:show(Info:new{text=table.concat({
-        "Roro Ink  0.3.3",
+        "Roro Ink  0.5.1",
         busy and "正在同步" or readLine("sync-status") or "等待下一次更新",
         "期刊上次成功  "..checked("checked"),
         "天气缓存  "..(self:city()=="" and "已关闭" or checked("weather.json")),
@@ -58,6 +58,7 @@ local function age()
     local timestamp = lfs.attributes(dir.."/checked","modification")
     if not timestamp or not sync.latest(dir) then return math.huge end
     local elapsed = os.time()-timestamp
+    if readLine("books-pending")=="1" and elapsed>=0 then elapsed=elapsed+20700 end
     return elapsed < 0 and math.huge or elapsed
 end
 
@@ -157,6 +158,24 @@ function Plugin:setCity()
     input:onShowKeyboard()
 end
 
+local returnDesk
+function Plugin:lastReading()
+    local item=G_reader_settings:readSetting("roroink_last_reading")
+    if type(item)=="table" and type(item.title)=="string" and type(item.path)=="string"
+        and lfs.attributes(item.path,"mode")=="file" then return item end
+end
+
+function Plugin:openBook(path,desk,title)
+    if lfs.attributes(path,"mode")~="file" then
+        note("尚未缓存，请返回桌面联网同步") return
+    end
+    if title then G_reader_settings:saveSetting("roroink_last_reading",{path=path,title=title}) end
+    returnDesk={mode=desk.mode,number=desk.issue and desk.issue.number,
+        page=desk.page,parentPage=desk.parentPage}
+    UI:close(desk)
+    require("apps/reader/readerui"):showReader(path)
+end
+
 function Plugin:openDesktop()
     if self.closed or self.desk then return end
     if Device.screen:getWidth()~=1072 or Device.screen:getHeight()~=1448 then
@@ -174,6 +193,7 @@ function Plugin:openDesktop()
         G_reader_settings:saveSetting("roroink_restore_message",true)
         G_reader_settings:saveSetting("screensaver_show_message",false)
     end
+    if returnDesk then desk:restore(returnDesk) returnDesk=nil end
     self.desk=desk
     UI:show(desk,"full")
 end
@@ -215,15 +235,23 @@ function Plugin:refresh(manual,reason)
     if self.desk then self.desk:update() end
     busy = true
     local pid = ffiutil.runInSubProcess(function()
-        local ok, number = false,nil
-        if updateIssue then ok,number=pcall(sync.sync,dir) end
-        if ok then ok=saveLine("checked",number) end
+        local ok, number, count, failed = false,nil
+        if updateIssue then ok,number,count,failed=pcall(sync.sync,dir) end
+        local detail=""
+        if ok then
+            if count then
+                detail="  本期全文 "..count.." 篇"
+                if failed>0 then detail=detail.."  待重试 "..failed.." 项" end
+                saveLine("books-pending",failed>0 and "1" or "0")
+            end
+            ok=saveLine("checked",number)
+        end
         local weatherOK=false
         if updateWeather then
             local ran,success=pcall(require("roroink_weather").fetch,dir,city)
             weatherOK=ran and success
         end
-        saveLine(result,(ok and "1" or "0")..(weatherOK and "1" or "0"))
+        saveLine(result,(ok and "1" or "0")..(weatherOK and "1" or "0")..detail)
     end)
     if not pid then
         busy = false
@@ -246,11 +274,14 @@ function Plugin:refresh(manual,reason)
         local report=reason.." "..os.date("%m-%d %H:%M")
         if updateIssue then report=report..(ok and "  期刊成功" or "  期刊失败") end
         if updateWeather then report=report..(weatherOK and "  天气成功" or "  天气失败") end
-        saveLine("sync-status",report)
+        saveLine("sync-status",report..flags:sub(3))
+        if self.desk and self.desk.mode=="reports" then
+            self.desk:restore{mode="reports",page=self.desk.page}
+        end
         self:releaseRadio()
         if not self.closed then self:arm(ok and 21600-age() or 3600) end
         if manual and not self.closed then
-            note((ok and ("已保存第 "..number.." 期") or "同步失败，保留原有期刊")..(updateWeather and not weatherOK and "\n天气更新失败" or ""))
+            note((ok and ("已保存第 "..number.." 期") or "同步失败，保留原有期刊")..flags:sub(3)..(updateWeather and not weatherOK and "\n天气更新失败" or ""))
         end
         local wait=ok and math.max(60,21600-age()) or 900
         if self:city()~="" then
@@ -262,15 +293,35 @@ function Plugin:refresh(manual,reason)
     UI:scheduleIn(1,poll)
 end
 
+function Plugin:applyFrontlightSchedule()
+    UI:unschedule(self.frontlightTimer)
+    if self.closed or self.suspended or enabled("frontlight_schedule_disabled")
+        or not Device.hasFrontlight or not Device:hasFrontlight() then return end
+
+    local now=os.time()
+    local change=os.date("*t",now)
+    local day=change.hour>=7 and change.hour<18
+    local power=Device:getPowerDevice()
+    if power then
+        if day then power:turnOffFrontlight()
+        else power:setIntensity(3) end
+    end
+
+    if change.hour>=18 then change.day=change.day+1 end
+    change.hour,change.min,change.sec=day and 18 or 7,0,0
+    change.isdst=nil
+    UI:scheduleIn(math.max(1,os.time(change)-now),self.frontlightTimer)
+end
+
 local started=false
 function Plugin:init()
     if enabled("restore_message") then
         G_reader_settings:saveSetting("screensaver_show_message",true)
         G_reader_settings:saveSetting("roroink_restore_message",false)
     end
-    if Device.screen and not self.ui.document and not started then
+    if Device.screen and not self.ui.document and (not started or returnDesk) then
         started=true
-        if not enabled("skip_desktop") then
+        if returnDesk or not enabled("skip_desktop") then
             UI:scheduleIn(1,function() self:openDesktop() end)
         end
     end
@@ -285,10 +336,13 @@ function Plugin:init()
     end
     self:arm(21600-age())
     self:queue(12,"启动")
+    self.frontlightTimer=function() self:applyFrontlightSchedule() end
+    self:applyFrontlightSchedule()
 end
 function Plugin:onSuspend()
     self.suspended=true
     UI:unschedule(self.check)
+    UI:unschedule(self.frontlightTimer)
     recordPower("last-sleep")
     if not Device.wakeup_mgr or not enabled("rtc") then return end
     if not self.due or self.due<=os.time() or lowBattery() then self:arm(21600-age()) end
@@ -298,6 +352,7 @@ function Plugin:onResume()
     recordPower("last-resume")
     self.ownRadio = false
     self:queue(12,"唤醒")
+    self:applyFrontlightSchedule()
 end
 function Plugin:onNetworkConnected() self:queue(5,"网络恢复") end
 function Plugin:stopScheduled()
@@ -311,6 +366,7 @@ function Plugin:onCloseWidget()
     if self.desk then UI:close(self.desk) end
     self:stopScheduled()
     UI:unschedule(self.check)
+    UI:unschedule(self.frontlightTimer)
 end
 
 function Plugin:addToMainMenu(items)
@@ -319,7 +375,7 @@ function Plugin:addToMainMenu(items)
         sub_item_table_func=function()
             local path, number = sync.latest(dir)
             return {
-                {text=number and ("离线阅读 · 第 "..number.." 期") or "尚无离线刊",
+                {text=number and ("离线摘要 · 第 "..number.." 期") or "尚无离线刊",
                  enabled=path~=nil, callback=function()
                      if path then require("apps/reader/readerui"):showReader(path) end
                  end},
@@ -342,6 +398,14 @@ function Plugin:addToMainMenu(items)
                 {text="启动 KOReader 时打开桌面",checked_func=function() return not enabled('skip_desktop') end,
                  callback=function() G_reader_settings:saveSetting('roroink_skip_desktop',not enabled('skip_desktop')) end},
                 {text="天气城市",callback=function() self:setCity() end},
+                {text="自动前光 · 白天关 / 夜间 3 档",
+                 enabled=Device.hasFrontlight and Device:hasFrontlight() or false,
+                 checked_func=function() return not enabled("frontlight_schedule_disabled") end,
+                 callback=function()
+                     G_reader_settings:saveSetting("roroink_frontlight_schedule_disabled",
+                         not enabled("frontlight_schedule_disabled"))
+                     self:applyFrontlightSchedule()
+                 end},
                 {text="同步状态",callback=function() self:status() end},
             }
         end,

@@ -1,6 +1,6 @@
 local BB = require("ffi/blitbuffer")
 local FT = require("ffi/freetype")
-local ffi = require("ffi")
+
 local W,H=1072,1448
 local canvas
 local black,white=BB.Color8(0),BB.Color8(255)
@@ -45,32 +45,17 @@ local function label(s,x,y,size,bold,right,reverse,limit)
     end
 end
 
-local function landscape()
--- Layered ink mountains, a halftone sun and pine silhouettes.
-local pix=ffi.cast("uint8_t*",canvas.data)
-local stride=tonumber(canvas.stride)
-local function dot(x,y,c) pix[y*stride+x]=c end
-local sin,floor=math.sin,math.floor
-local function ridge(x,p)
-    return 8*sin(x/68+p)+5*sin(x/26+p*3)+2*sin(x/7+p)+sin(x/2+p)
-end
-for x=0,W-1 do
-    local far=floor(459-30*math.exp(-((x-252)/115)^2)+ridge(x,1))
-    local mid=floor(483-27*math.exp(-((x-862)/182)^2)+ridge(x,3))
-    local near=floor(494-22*math.exp(-((x-100)/190)^2)+ridge(x,4)*.6)
-    for y=410,504 do
-        local v=255
-        if (x-730)^2+(y-441)^2<27^2 then v=0 end
-        if y>=far then v=math.min(255,116+(y-far)*4) end
-        if y>=mid then v=math.min(220,42+(y-mid)*5) end
-        if y>=near then v=0 end
-        if v<255 then dot(x,y,((x*13+y*7+floor(x/3)*3)%23)*11<v and 255 or 0) end
-    end
-end
-
+local function shortcuts(state)
+    rect(58,319,956,2)
+    rect(536,339,2,57,BB.Color8(175))
+    rect(58,414,956,2)
+    label("继续阅读",70,381,36,true)
+    if state.recent then label("›",500,381,42,true,true) end
+    label("我的书",568,381,36,true)
+    label("›",1002,381,42,true,true)
 end
 local function header(state)
-rect(0,0,W,355,white)
+rect(0,0,W,310,white)
 local batt=tonumber(read("/sys/class/power_supply/battery/capacity")) or
     tonumber(read("/sys/class/power_supply/max77696-battery/capacity"))
 local online=read("/sys/class/net/wlan0/carrier"):match("1")
@@ -87,10 +72,9 @@ if batt then
     rect(951,57,50,23,white) rect(954,60,math.floor(batt*.44),17)
 end
 rect(58,111,956,3)
-label(string.format("%02d:%02d",now.hour,now.min),47,338,211,true)
-label(now.year.." 年",1010,207,34,false,true)
-label(now.month.." 月 "..now.day.." 日",1010,275,48,true,true)
-label("星期"..week,1010,336,39,false,true)
+label(string.format("%02d:%02d",now.hour,now.min),52,283,152,true)
+label(now.month.." 月 "..now.day.." 日  ·  星期"..week,1010,204,38,true,true)
+label(state.weather,1010,263,29,false,true,false,516)
 
 end
 return function(state,clockOnly)
@@ -100,56 +84,71 @@ return function(state,clockOnly)
     if clockOnly then header(state) return end
     canvas:fill(white)
     if state.mode=="home" then
-        landscape()
         header(state)
-        rect(48,354,970,55,white)
-        label(state.weather,60,394,32,false,false,false,948)
-        label("3D & Robotics Insights",58,584,53,true)
-        rect(777,522,236,74)
-        label(state.issue and ("第 "..state.issue.number.." 期") or "待同步",805,574,35,true,false,true)
+        shortcuts(state)
+        label("技术观察",58,492,43,true)
+        label("3D & Robotics Insights",273,489,27,false)
+        rect(758,441,256,70)
+        label(state.issue and (state.issue.number.." 期 · "..#state.articles.." 篇 ›") or "待同步",781,486,31,true,false,true)
         for i,item in ipairs(state.articles) do
-            if i>3 then break end
+            if i>4 then break end
             local name,desc=item.title:match("^(.-)：(.+)$")
-            local y=670+(i-1)*150
-            label(string.format("%02d",i),61,y,31,true)
-            label(name or item.title,154,y,44,true,false,false,854)
-            label(desc or item.body:match("[^\n]+") or "",155,y+52,32,false,false,false,850)
-            rect(59,y+93,954,2)
+            local y=578+(i-1)*126
+            label(string.format("%02d",i),60,y,28,true)
+            label(name or item.title,134,y,39,true,false,false,854)
+            label(desc or item.body:match("[^\n]+") or "",135,y+43,31,false,false,false,850)
+            rect(59,y+76,954,2)
         end
         if #state.articles==0 then label("暂无期刊，连接 Wi-Fi 后点下方同步",60,780,40) end
-        if state.issues[2] then
-            label("往期回顾",59,1123,36,true)
-            label("全部期刊  ›",1010,1122,31,false,true)
-            for i=2,3 do
-                local prior=state.issues[i]
-                if prior then
-                    local y=1200+(i-2)*90
-                    label("第 "..prior.number.." 期",60,y,30,true)
-                    label(prior.title,246,y,33,false,false,false,768)
-                end
+        label("深度报告",59,1098,40,true)
+        label("全部 "..#state.reports.." 份  ›",1010,1098,32,false,true)
+        for i=1,2 do
+            local r=state.reports[i]
+            if r then
+                local y=1187+(i-1)*98
+                label(r.ready and r.number or "待同步",60,y,29,true)
+                label(r.title,188,y,33,false,false,false,826)
             end
         end
+        if #state.reports==0 then label("联网同步后可离线阅读",60,1220,32) end
         rect(59,1321,954,2)
-        label("书架 · "..#state.issues.." 期",60,1400,34,true)
+        label("往期 · "..#state.issues.." 期",60,1400,34,true)
         label(state.owner.syncing and "同步中…" or "联网同步",440,1400,34,true)
         label("退出桌面",1010,1400,34,true,true)
     else
         local shelf=state.mode=="shelf"
         label("‹ 返回",58,100,40,true)
-        label(shelf and "本地书架" or ("第 "..state.issue.number.." 期"),1010,100,48,true,true)
+        local reports=state.mode=="reports"
+        local media=state.mode=="books" and "我的书"
+        label(media or reports and "深度报告" or shelf and "技术观察 · 书架" or ("第 "..state.issue.number.." 期"),1010,100,48,true,true)
         rect(58,146,956,4)
-        local rows=shelf and state.issues or state.articles
+        local rows=media and state.files or reports and state.reports or shelf and state.issues or state.articles
+        if #rows==0 then
+            label(media and "还没有本地书籍" or "请先联网同步",60,355,44,true)
+            if media then
+                label("把 EPUB 或 PDF 放入 Kindle 的",60,450,36)
+                label("RoroInk/Books/",60,522,40,true)
+            end
+        end
         for i=1,8 do
             local idx=(state.page-1)*8+i
             local row=rows[idx]
             if not row then break end
             local y=150+(i-1)*145
-            label(row.number or string.format("%02d",idx),60,y+86,36,true)
-            label(row.title,190,y+86,39,true,false,false,822)
+            label(reports and not row.ready and "待" or row.number or string.format("%02d",idx),60,y+86,media and 28 or 36,true)
+            local lines={"",""}
+            local width=0
+            for c in row.title:gmatch("[\1-\127\194-\244][\128-\191]*") do
+                width=width+(#c==1 and 0.63 or 1)
+                local k=width<=21 and 1 or 2
+                lines[k]=lines[k]..c
+            end
+            label(lines[1],190,y+(lines[2]=="" and 86 or 60),36,true,false,false,822)
+            if lines[2]~="" then label(lines[2],190,y+112,34,false,false,false,822) end
             rect(58,y+143,956,2)
         end
         label("上一页",58,1400,36,true)
-        label(state.page.." / "..math.max(1,math.ceil(#rows/8)),480,1400,36)
+        label(state.page.." / "..math.max(1,math.ceil(#rows/8)),536,1400,36,false,true)
         label("下一页",1010,1400,36,true,true)
     end
 end
