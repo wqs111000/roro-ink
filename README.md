@@ -2,7 +2,7 @@
 
 面向 Kindle Paperwhite 3 的 KOReader 桌面插件。首页显示分钟时钟、本地天气和 [3D & Robotics Insights](https://wqs111000.github.io/3d-robotics-insights/ink/) 技术刊。设备可通过 Wi-Fi 直接更新，已缓存的文章可以离线阅读。
 
-**当前版本 0.5.1，私有评审中。** 暂未授权公开分发。开发环境为 PW3 竖屏 1072 × 1448、KOReader 2026.07.1。其他机型尚未验证。
+**当前版本 0.5.1。** 已验证环境为 PW3 竖屏 1072 × 1448、KOReader 2026.07.1。
 
 ## 0.5.1 功能
 
@@ -27,6 +27,10 @@
 - 设备上的 `RoroInk/` 保存期刊、天气缓存和运行状态。城市查询和天气数据请求使用 Open-Meteo。未随仓库分发地点、期刊正文、设备日志、密钥或 KOReader 安装文件。
 - [家庭读数](docs/home.md)、本机工作台和 PDF 构建属于可选工具。使用 `python trial_server.py --live` 在本机回环地址预览，默认端口 8765。此服务没有用户认证，请勿暴露到公网。
 - [早期设计](docs/plan.md) 保留了原型阶段的范围。设备端插件可独立使用。
+
+## 许可证
+
+本仓库代码采用 [GNU AGPL 3.0](LICENSE)，与其运行环境 [KOReader](https://github.com/koreader/koreader) 使用同一许可证。上游文章、天气数据和 KOReader 各自适用其原有条款。
 
 ## 测试
 
